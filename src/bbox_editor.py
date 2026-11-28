@@ -15,7 +15,7 @@ Usage:
   python bbox_editor.py [path/to/file.csv]
 """
 
-import sys
+import sys, os
 import datetime
 from pathlib import Path
 
@@ -245,13 +245,23 @@ class BBoxScene(QGraphicsScene):
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
 # Main window
 class BBoxEditor(QMainWindow):
-  def __init__(self, csv_path: str | None = None):
+  def __init__(self,
+    csv_path:   str | None  = None,
+    img_root:   str | None  = None,
+    col_image:  str         = "Filename"
+  ):
     super().__init__()
     self.setWindowTitle("Bounding Box Editor")
     self.resize(1280, 800)
 
+    if img_root:
+      img_root = Path(img_root)
+      if not img_root.exists():
+        raise ValueError(f"image root '{img_root}' not found")
+
     self._df: pl.DataFrame | None = None
     self._csv_path: Path | None = None
+    self._img_root: Path | None = img_root
     self._image_paths: list[str] = []
     self._image_order: dict[str, int] = {}
     self._current_idx = 0
@@ -259,7 +269,7 @@ class BBoxEditor(QMainWindow):
     self._next_row_id = 0
     self._int_coords = False   # were the coords integers in the source CSV?
 
-    self._col_image = ""
+    self._col_image = col_image
     self._col_x1 = self._col_y1 = self._col_x2 = self._col_y2 = ""
     self._col_label = ""
 
@@ -399,7 +409,6 @@ class BBoxEditor(QMainWindow):
       return
 
     cols = df.columns
-    col_image = cols[0]
 
     # --- bbox columns: by name; else a plain 5-column file; else create them
     bbox = None
@@ -417,12 +426,12 @@ class BBoxEditor(QMainWindow):
         [pl.lit(None, dtype=pl.Float64).alias(c) for c in missing]
       ).with_columns(
         pl.col(*bbox).cast(pl.Float64),
-        pl.col(col_image).cast(pl.String),
+        pl.col(self._col_image).cast(pl.String),
       )
     except Exception as e:
       QMessageBox.critical(self, "Error", f"Bounding box columns must be numeric:\n{e}")
       return
-    df = df.filter(pl.col(col_image).is_not_null())
+    df = df.filter(pl.col(self._col_image).is_not_null())
 
     # --- label column
     label = next((c for n in LABEL_NAMES for c in cols if c.lower() == n), None)
@@ -437,12 +446,11 @@ class BBoxEditor(QMainWindow):
     self._df = df.with_row_index(ROW_ID).with_columns(pl.col(ROW_ID).cast(pl.Int64))
     self._next_row_id = self._df.height
     self._csv_path = Path(path)
-    self._col_image = col_image
     self._col_x1, self._col_y1, self._col_x2, self._col_y2 = bbox
     self._col_label = label
     self._int_coords = int_coords
 
-    self._image_paths = self._df[col_image].unique(maintain_order=True).to_list()
+    self._image_paths = self._df[self._col_image].unique(maintain_order=True).to_list()
     self._image_order = {p: i for i, p in enumerate(self._image_paths)}
     self._current_idx = 0
     self._bbox_items = []
@@ -518,6 +526,8 @@ class BBoxEditor(QMainWindow):
     if not self._image_paths:
       return
     img = self._image_paths[self._current_idx]
+
+    if self.img_root: img = self.img_root / img
 
     self._scene.bg_item = None
     self._scene.clear()
@@ -620,7 +630,10 @@ def main():
   palette.setColor(QPalette.ColorRole.HighlightedText,  gray(255))
   app.setPalette(palette)
 
-  window = BBoxEditor(sys.argv[1] if len(sys.argv) > 1 else None)
+  csv_path = sys.argv[1] if len(sys.argv) > 1 else None
+  img_root = os.getenv("BBOX_IMG_ROOT", None)
+
+  window = BBoxEditor(csv_path, img_root)
   window.show()
   sys.exit(app.exec())
 
