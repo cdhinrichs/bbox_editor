@@ -255,13 +255,12 @@ class BBoxEditor(QMainWindow):
     self.resize(1280, 800)
 
     if img_root:
-      img_root = Path(img_root)
-      if not img_root.exists():
+      if not Path(img_root).exists():
         raise ValueError(f"image root '{img_root}' not found")
 
     self._df: pl.DataFrame | None = None
     self._csv_path: Path | None = None
-    self._img_root: Path | None = img_root
+    self.img_root: Path  | None = Path(img_root) if img_root else None
     self._image_paths: list[str] = []
     self._image_order: dict[str, int] = {}
     self._current_idx = 0
@@ -400,7 +399,7 @@ class BBoxEditor(QMainWindow):
 
   def _load_csv(self, path: str):
     try:
-      df = pl.read_csv(path)
+      df = pl.read_csv(path, ignore_errors=True)
     except Exception as e:
       QMessageBox.critical(self, "Error", f"Could not read CSV:\n{e}")
       return
@@ -514,20 +513,21 @@ class BBoxEditor(QMainWindow):
       self._current_idx += 1
       self._show_current_image()
 
-  def _resolve_image(self, path: str) -> str:
+  def _resolve_image(self, path: str | Path) -> str:
     p = Path(path)
-    if not p.is_absolute() and not p.exists() and self._csv_path:
+    if not p.exists() and self._csv_path:
       alt = self._csv_path.parent / p   # try relative to the CSV's folder
       if alt.exists():
         return str(alt)
     return str(p)
 
   def _show_current_image(self):
-    if not self._image_paths:
-      return
+    if not self._image_paths: return
+    assert self._df is not None
+
     img = self._image_paths[self._current_idx]
 
-    if self.img_root: img = self.img_root / img
+    if self.img_root: img = str(self.img_root / img)
 
     self._scene.bg_item = None
     self._scene.clear()
@@ -540,7 +540,7 @@ class BBoxEditor(QMainWindow):
     else:
       self._scene.setSceneRect(QRectF(pixmap.rect()))
       self._scene.bg_item = self._scene.addPixmap(pixmap)
-      self._lbl_image.setText(img)
+      self._lbl_image.setText(str(img))
 
       for row in self._df.filter(pl.col(self._col_image) == img).iter_rows(named=True):
         coords = [row[c] for c in
@@ -586,6 +586,7 @@ class BBoxEditor(QMainWindow):
       QMessageBox.information(self, "Nothing to save", "No data loaded.")
       return
     self._flush_current_image()
+    assert self._csv_path is not None
 
     coords = [self._col_x1, self._col_y1, self._col_x2, self._col_y2]
     out = self._df.drop(ROW_ID)
