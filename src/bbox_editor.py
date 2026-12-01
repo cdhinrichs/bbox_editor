@@ -248,7 +248,8 @@ class BBoxEditor(QMainWindow):
   def __init__(self,
     csv_path:   str | None  = None,
     img_root:   str | None  = None,
-    col_image:  str         = "Filename"
+    col_image:  str         = "Filename",
+    DEBUG:     bool         = False,
   ):
     super().__init__()
     self.setWindowTitle("Bounding Box Editor")
@@ -258,6 +259,7 @@ class BBoxEditor(QMainWindow):
       if not Path(img_root).exists():
         raise ValueError(f"image root '{img_root}' not found")
 
+    self.DEBUG = DEBUG
     self._df: pl.DataFrame | None = None
     self._csv_path: Path | None = None
     self.img_root: Path  | None = Path(img_root) if img_root else None
@@ -471,12 +473,23 @@ class BBoxEditor(QMainWindow):
     self._next_row_id += 1
     return rid
 
+
+  @property
+  def _current_key(self) -> str:
+    return self._image_paths[self._current_idx]
+
+  @property
+  def img(self):
+    img = self._current_key
+    if self.img_root: img = str(self.img_root / img)
+    return img
+
+
   def _flush_current_image(self):
     """Replace the current image's rows in self._df with what's on screen."""
     if self._df is None or not self._image_paths:
       return
-    img = self._image_paths[self._current_idx]
-    is_img = pl.col(self._col_image) == img
+    is_img = pl.col(self._col_image) == self._current_key
 
     blank = {c: None for c in self._df.columns}
     old_rows = {r[ROW_ID]: r for r in self._df.filter(is_img).iter_rows(named=True)}
@@ -486,7 +499,7 @@ class BBoxEditor(QMainWindow):
       r = item.scene_rect
       row = dict(old_rows.get(item.row_id, blank))
       row.update({
-        self._col_image: img,
+        self._col_image: self._current_key,
         ROW_ID: item.row_id,
         self._col_x1: r.left(), self._col_y1: r.top(),
         self._col_x2: r.right(), self._col_y2: r.bottom(),
@@ -495,9 +508,14 @@ class BBoxEditor(QMainWindow):
       rows.append(row)
 
     if not rows:   # no boxes: keep the image alive as a coordinate-less row
-      rows.append({**blank, self._col_image: img, ROW_ID: self._take_row_id()})
+      rows.append({**blank, self._col_image: self._current_key, ROW_ID: self._take_row_id()})
 
     new_rows = pl.DataFrame(rows, schema=self._df.schema)
+
+    if self.DEBUG:
+      print("FLUSH", self.img, len(self._bbox_items), "items\n",
+        new_rows.select(self._col_x1, self._col_y1, self._col_x2, self._col_y2, ROW_ID))
+
     image_rank = pl.col(self._col_image).replace_strict(
       self._image_order, return_dtype=pl.Int64)
     self._df = (
@@ -531,24 +549,25 @@ class BBoxEditor(QMainWindow):
     if not self._image_paths: return
     assert self._df is not None
 
-    img = self._image_paths[self._current_idx]
-
-    if self.img_root: img = str(self.img_root / img)
-
     self._scene.bg_item = None
     self._scene.clear()
     self._bbox_items = []
 
-    pixmap = QPixmap(self._resolve_image(img))
+    pixmap = QPixmap(self._resolve_image(self.img))
     if pixmap.isNull():
-      self._scene.addText(f"Could not load image:\n{img}")
-      self._lbl_image.setText(f"[missing] {img}")
+      self._scene.addText(f"Could not load image:\n{self.img}")
+      self._lbl_image.setText(f"[missing] {self.img}")
     else:
       self._scene.setSceneRect(QRectF(pixmap.rect()))
       self._scene.bg_item = self._scene.addPixmap(pixmap)
-      self._lbl_image.setText(str(img))
+      self._lbl_image.setText(str(self.img))
 
-      for row in self._df.filter(pl.col(self._col_image) == img).iter_rows(named=True):
+      if self.DEBUG:
+        print("SHOW", self.img, "\n",
+          self._df.filter(pl.col(self._col_image) == self._current_key)
+            .select(self._col_x1, self._col_y1, self._col_x2, self._col_y2, ROW_ID))
+
+      for row in self._df.filter(pl.col(self._col_image) == self._current_key).iter_rows(named=True):
         coords = [row[c] for c in
               (self._col_x1, self._col_y1, self._col_x2, self._col_y2)]
         if any(v is None for v in coords):
@@ -639,8 +658,9 @@ def main():
 
   csv_path = sys.argv[1] if len(sys.argv) > 1 else None
   img_root = os.getenv("BBOX_IMG_ROOT", None)
+  DEBUG = bool(os.getenv("BBOX_DEBUG", None))
 
-  window = BBoxEditor(csv_path, img_root)
+  window = BBoxEditor(csv_path, img_root, DEBUG=DEBUG)
   window.show()
   sys.exit(app.exec())
 
