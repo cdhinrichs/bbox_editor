@@ -375,12 +375,18 @@ class BBoxEditor(QMainWindow):
     tb.addWidget(hint)
 
   def _build_shortcuts(self):
+    quit_act = QAction(self)
+    quit_act.setShortcut(QKeySequence("Ctrl+Q"))
+    quit_act.triggered.connect(self.close)
+    self.addAction(quit_act)
+
     # QActions with window-wide shortcuts work regardless of which widget has focus.
     for seq, fn in (("Left", self._prev_image), ("Right", self._next_image)):
       act = QAction(self)
       act.setShortcut(QKeySequence(seq))
       act.triggered.connect(fn)
       self.addAction(act)
+
 
   # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
   # CSV loading
