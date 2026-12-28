@@ -38,6 +38,8 @@ ROW_ID = "__row_id__"   # internal column; dropped before saving
 HANDLE_SIZE = 10      # on-screen diameter of corner handles, in pixels
 MIN_BOX_SIZE = 5      # minimum box width/height in image pixels
 
+LATEST_CSV = "image_data.csv"
+
 COLOR_GOOD = QColor(0, 220, 80)
 COLOR_BAD = QColor(220, 50, 50)
 COLOR_DRAW = QColor(255, 215, 0)    # rubber band while drawing a new box
@@ -624,11 +626,17 @@ class BBoxEditor(QMainWindow):
     out_path = self._csv_path.parent / f"{self._csv_path.stem}_{ts}.csv"
     try:
       out.write_csv(out_path)
+      self._status.showMessage(f"Saved: {out_path}", 8000)
+      QMessageBox.information(self, "Saved", f"CSV written to:\n{out_path}")
     except Exception as e:
       QMessageBox.critical(self, "Save failed", str(e))
       return
-    self._status.showMessage(f"Saved: {out_path}", 8000)
-    QMessageBox.information(self, "Saved", f"CSV written to:\n{out_path}")
+
+    latest = Path(LATEST_CSV)
+    if latest.exists():
+      latest.unlink()
+      latest.symlink_to(out_path)
+
 
   def resizeEvent(self, event):
     super().resizeEvent(event)
