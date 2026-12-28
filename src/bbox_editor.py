@@ -15,7 +15,7 @@ Usage:
   python bbox_editor.py [path/to/file.csv]
 """
 
-import sys, os
+import sys, json
 import datetime
 from pathlib import Path
 
@@ -38,7 +38,9 @@ ROW_ID = "__row_id__"   # internal column; dropped before saving
 HANDLE_SIZE = 10      # on-screen diameter of corner handles, in pixels
 MIN_BOX_SIZE = 5      # minimum box width/height in image pixels
 
-LATEST_CSV = "image_data.csv"
+DATA_DIR = Path(__file__).parent.parent / "data"
+LATEST_CSV = DATA_DIR / "image_data.csv"
+CONFIG_JSON = DATA_DIR / "config.json"
 
 COLOR_GOOD = QColor(0, 220, 80)
 COLOR_BAD = QColor(220, 50, 50)
@@ -247,24 +249,25 @@ class BBoxScene(QGraphicsScene):
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
 # Main window
 class BBoxEditor(QMainWindow):
-  def __init__(self,
-    csv_path:   str | None  = None,
-    img_root:   str | None  = None,
-    col_image:  str         = "Filename",
-    DEBUG:     bool         = False,
-  ):
+  def __init__(self, config_path: Path = CONFIG_JSON):
     super().__init__()
     self.setWindowTitle("Bounding Box Editor")
     self.resize(1280, 800)
 
-    if img_root:
-      if not Path(img_root).exists():
-        raise ValueError(f"image root '{img_root}' not found")
+    with open(config_path, "r") as fp:
+      config = json.load(fp)
 
-    self.DEBUG = DEBUG
+    # Load config variables
+    self.img_root:  Path = Path(config.get("IMG_ROOT") or DATA_DIR)
+    self._csv_path: Path = Path(config.get("CSV_PATH") or LATEST_CSV)
+    self._col_image: str =      config.get("COL_IMAGE", "Filename")
+    self.DEBUG:     bool = bool(config.get("DEBUG", False))
+
+    # img_root needs to exist, or we can't load images.
+    assert self.img_root.exists(), f"image root '{self.img_root}' not found"
+
+    # Initialize the things that would get created in _load_csv
     self._df: pl.DataFrame | None = None
-    self._csv_path: Path | None = None
-    self.img_root: Path  | None = Path(img_root) if img_root else None
     self._image_paths: list[str] = []
     self._image_order: dict[str, int] = {}
     self._current_idx = 0
@@ -272,7 +275,6 @@ class BBoxEditor(QMainWindow):
     self._next_row_id = 0
     self._int_coords = False   # were the coords integers in the source CSV?
 
-    self._col_image = col_image
     self._col_x1 = self._col_y1 = self._col_x2 = self._col_y2 = ""
     self._col_label = ""
 
@@ -283,8 +285,10 @@ class BBoxEditor(QMainWindow):
     self._status.setStyleSheet("background: #1a1a1a; color: #777; font-size: 11px;")
     self.setStatusBar(self._status)
 
-    if csv_path:
-      self._load_csv(csv_path)
+    # If csv_path doesn't exist, we can always load it from the dialog.
+    if self._csv_path.exists():
+      self._load_csv(str(self._csv_path))
+
 
   # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
   def _build_ui(self):
@@ -664,11 +668,8 @@ def main():
   palette.setColor(QPalette.ColorRole.HighlightedText,  gray(255))
   app.setPalette(palette)
 
-  csv_path = sys.argv[1] if len(sys.argv) > 1 else None
-  img_root = os.getenv("BBOX_IMG_ROOT", None)
-  DEBUG = bool(os.getenv("BBOX_DEBUG", None))
-
-  window = BBoxEditor(csv_path, img_root, DEBUG=DEBUG)
+  config_path = Path(sys.argv[1]) if len(sys.argv) > 1 else CONFIG_JSON
+  window = BBoxEditor(config_path)
   window.show()
   sys.exit(app.exec())
 
