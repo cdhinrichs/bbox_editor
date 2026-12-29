@@ -670,8 +670,8 @@ class BBoxEditor(QMainWindow):
   # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
   # Navigation / display
   def _on_wheel_step(self, step: int):
-    if step > 0:  self._next_image()
-    else:         self._prev_image()
+    if step > 0:  self._prev_image()
+    else:         self._next_image()
 
   def _prev_image(self):
     if self._df is not None and self._current_idx > 0:
