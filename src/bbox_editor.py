@@ -37,6 +37,7 @@ from PyQt6.QtGui import (
 ROW_ID = "__row_id__"   # internal column; dropped before saving
 HANDLE_SIZE = 10      # on-screen diameter of corner handles, in pixels
 MIN_BOX_SIZE = 5      # minimum box width/height in image pixels
+MAX_ZOOM = 40         # factor relative to full-window size
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 LATEST_CSV = DATA_DIR / "image_data.csv"
@@ -208,6 +209,7 @@ class BBoxItem(QGraphicsRectItem):
 class BBoxScene(QGraphicsScene):
   box_drawn = pyqtSignal(QRectF)
   wheel_step = pyqtSignal(int)
+  zoom_step = pyqtSignal(float)
 
   def __init__(self, parent=None):
     super().__init__(parent)
@@ -219,7 +221,8 @@ class BBoxScene(QGraphicsScene):
   def wheelEvent(self, event):
     # Leave Ctrl+wheel alone so it stays free for zooming later.
     if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-      super().wheelEvent(event)
+      self.zoom_step.emit(1.25 ** (event.delta() / 120))   # smooth for trackpads too
+      event.accept()
       return
 
     # One physical notch is 120 units. Trackpads and smooth-scroll mice send
@@ -273,6 +276,41 @@ class BBoxScene(QGraphicsScene):
       event.accept()
       return
     super().mouseReleaseEvent(event)
+
+
+# # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
+# Needed for panning while zoomed
+class BBoxView(QGraphicsView):
+  def __init__(self, scene):
+    super().__init__(scene)
+    self._pan_last = None
+
+  def mousePressEvent(self, e):
+    if e.button() == Qt.MouseButton.RightButton:
+      self._pan_last = e.position()
+      self.setCursor(Qt.CursorShape.ClosedHandCursor)
+      e.accept()
+      return
+    super().mousePressEvent(e)
+
+  def mouseMoveEvent(self, e):
+    if self._pan_last is not None:
+      d = e.position() - self._pan_last
+      self._pan_last = e.position()
+      h, v = self.horizontalScrollBar(), self.verticalScrollBar()
+      h.setValue(h.value() - round(d.x()))
+      v.setValue(v.value() - round(d.y()))
+      e.accept()
+      return
+    super().mouseMoveEvent(e)
+
+  def mouseReleaseEvent(self, e):
+    if e.button() == Qt.MouseButton.RightButton and self._pan_last is not None:
+      self._pan_last = None
+      self.unsetCursor()
+      e.accept()
+      return
+    super().mouseReleaseEvent(e)
 
 
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
@@ -332,12 +370,17 @@ class BBoxEditor(QMainWindow):
     self._scene.box_drawn.connect(self._add_box)
     self._scene.wheel_step.connect(self._on_wheel_step)
 
-    self._view = QGraphicsView(self._scene)
+    self._view = BBoxView(self._scene)
     self._view.setRenderHint(QPainter.RenderHint.Antialiasing)
     self._view.setDragMode(QGraphicsView.DragMode.NoDrag)
     self._view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     self._view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     self._view.setStyleSheet("background: #1e1e1e; border: none;")
+
+    self._zoomed = False
+    self._view.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+    self._scene.zoom_step.connect(self._on_zoom)
+
     root.addWidget(self._view, stretch=1)
 
     btn_style = """
@@ -417,6 +460,11 @@ class BBoxEditor(QMainWindow):
     quit_act.setShortcut(QKeySequence("Ctrl+Q"))
     quit_act.triggered.connect(self.close)
     self.addAction(quit_act)
+
+    fit_act = QAction(self)
+    fit_act.setShortcut(QKeySequence("Ctrl+0"))
+    fit_act.triggered.connect(self._fit)
+    self.addAction(fit_act)
 
     # QActions with window-wide shortcuts work regardless of which widget has focus.
     for seq, fn in (("Left", self._prev_image), ("Right", self._next_image)):
@@ -562,6 +610,30 @@ class BBoxEditor(QMainWindow):
       .sort(image_rank, maintain_order=True)
     )
 
+
+  # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
+  # Zoom controls
+  def _fit(self):
+    if self._scene.bg_item is None or self._zoomed: return
+    self._view.fitInView(self._scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+    self._zoomed = False
+
+  def _fit_scale(self) -> float:
+    vp, sr = self._view.viewport().size(), self._scene.sceneRect()
+    return min(vp.width() / sr.width(), vp.height() / sr.height())
+
+  def _on_zoom(self, factor: float):
+    if self._scene.bg_item is None: return
+    fit = self._fit_scale()
+    cur = self._view.transform().m11()
+    target = min(cur * factor, fit * MAX_ZOOM)
+    if target <= fit * 1.01:          # zoomed all the way out: snap back to exact fit
+      self._fit()
+    else:
+      self._view.scale(target / cur, target / cur)
+      self._zoomed = True
+
+
   # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
   # Navigation / display
   def _on_wheel_step(self, step: int):
@@ -633,6 +705,7 @@ class BBoxEditor(QMainWindow):
       f"{self._current_idx + 1} / {len(self._image_paths)}   ·   "
       f"{n} box{'es' if n != 1 else ''}")
 
+
   # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
   def _add_box(self, rect: QRectF):
     item = BBoxItem(rect, True, self._take_row_id())   # new boxes start as "good"
@@ -681,8 +754,7 @@ class BBoxEditor(QMainWindow):
 
   def resizeEvent(self, event):
     super().resizeEvent(event)
-    if self._scene.bg_item is not None:
-      self._view.fitInView(self._scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+    self._fit()
 
 
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
