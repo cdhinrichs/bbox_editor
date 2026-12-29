@@ -130,7 +130,7 @@ class BBoxItem(QGraphicsRectItem):
     self._update_appearance()
     self._place_handles()
 
-  def grow(self, dw: float, dh: float):
+  def grow(self, dw: int, dh: int):
     """Resize by (dw, dh) pixels, anchored at the top-left corner."""
     r = self.rect()
     bounds = self.scene().sceneRect()
@@ -558,9 +558,9 @@ class BBoxEditor(QMainWindow):
 
     try:
       df = df.with_columns(
-        [pl.lit(None, dtype=pl.Float64).alias(c) for c in missing]
+        [pl.lit(None, dtype=pl.Int64).alias(c) for c in missing]
       ).with_columns(
-        pl.col(*bbox).cast(pl.Float64),
+        pl.col(*bbox).cast(pl.Int64),
         pl.col(self._col_image).cast(pl.String),
       )
     except Exception as e:
