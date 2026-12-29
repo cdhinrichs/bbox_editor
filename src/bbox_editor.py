@@ -153,10 +153,6 @@ class BBoxItem(QGraphicsRectItem):
     pen.setCosmetic(True)  # constant on-screen width regardless of zoom
     self.setPen(pen)
 
-    fill = QColor(color)
-    fill.setAlpha(ALPHA_FILL)
-    self.setBrush(QBrush(fill))
-
   def _place_handles(self):
     r = self.rect()
     spots = {
