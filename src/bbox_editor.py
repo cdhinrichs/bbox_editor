@@ -344,7 +344,7 @@ class BBoxEditor(QMainWindow):
   def __init__(self, config_path: Path = CONFIG_JSON):
     super().__init__()
     self.setWindowTitle("Bounding Box Editor")
-    self.resize(1280, 800)
+    self.resize(1920, 1080)
 
     with open(config_path, "r") as fp:
       config = json.load(fp)
