@@ -234,8 +234,7 @@ class BBoxScene(QGraphicsScene):
     self._wheel_accum = 0
 
   def wheelEvent(self, event):
-    # Leave Ctrl+wheel alone so it stays free for zooming later.
-    if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+    if event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
       self.zoom_step.emit(1.25 ** (event.delta() / 120))   # smooth for trackpads too
       event.accept()
       return
