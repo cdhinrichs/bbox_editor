@@ -493,17 +493,33 @@ class BBoxEditor(QMainWindow):
     self.addAction(fit_act)
 
     # QActions with window-wide shortcuts work regardless of which widget has focus.
-    for seq, fn in (("Left", self._prev_image), ("Right", self._next_image)):
+    for seq, fn in (("Ctl+Left", self._prev_image), ("Ctl+Right", self._next_image)):
       act = QAction(self)
       act.setShortcut(QKeySequence(seq))
       act.triggered.connect(fn)
       self.addAction(act)
+
+    for seq, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)):
+      act = QAction(self)
+      act.setShortcut(QKeySequence(seq))
+      act.triggered.connect( lambda checked=False, dx=dx, dy=dy: self._move_selected(dx, dy) )
+      self.addAction(act)
+
+      big_act = QAction(self)
+      big_act.setShortcut(QKeySequence(f"Shift+{seq}"))
+      big_act.triggered.connect( lambda checked=False, dx=dx, dy=dy: self._move_selected(10*dx, 10*dy) )
+      self.addAction(big_act)
 
     for seq, dw, dh in (("W", 0, -1), ("S", 0, 1), ("A", -1, 0), ("D", 1, 0)):
       act = QAction(self)
       act.setShortcut(QKeySequence(seq))
       act.triggered.connect(lambda checked=False, dw=dw, dh=dh: self._nudge_selected(dw, dh))
       self.addAction(act)
+
+      big_act = QAction(self)
+      big_act.setShortcut(QKeySequence(f"Shift+{seq}"))
+      big_act.triggered.connect(lambda checked=False, dw=dw, dh=dh: self._nudge_selected(10*dw, 10*dh))
+      self.addAction(big_act)
 
 
   # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
@@ -752,6 +768,11 @@ class BBoxEditor(QMainWindow):
       self._scene.removeItem(item)
       self._bbox_items.remove(item)
     self._update_counter()
+
+  def _move_selected(self, dx: int, dy: int):
+    for item in self._bbox_items:
+      if item.isSelected():
+        item.moveBy(dx, dy)
 
   def _nudge_selected(self, dw: int, dh: int):
     for item in self._bbox_items:
