@@ -456,6 +456,9 @@ class BBoxEditor(QMainWindow):
     else:
       df = df.with_columns(pl.col(label).cast(pl.String))
 
+    # Drop all columns other than the needed set.
+    df = df.select([self._col_image, label] + list(bbox))
+
     self._df = df.with_row_index(ROW_ID).with_columns(pl.col(ROW_ID).cast(pl.Int64))
     self._next_row_id = self._df.height
     self._csv_path = Path(path)
