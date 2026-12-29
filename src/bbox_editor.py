@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
   QGraphicsRectItem, QGraphicsEllipseItem, QGraphicsItem,
   QStatusBar, QToolBar, QSizePolicy, QMessageBox,
 )
-from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSignal
+from PyQt6.QtCore import Qt, QRectF, QPointF, QTimer, pyqtSignal
 from PyQt6.QtGui import (
   QPen, QBrush, QColor, QPixmap, QPainter, QKeySequence, QAction,
   QTransform, QPalette,
@@ -281,9 +281,15 @@ class BBoxScene(QGraphicsScene):
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
 # Needed for panning while zoomed
 class BBoxView(QGraphicsView):
+  resized = pyqtSignal()
+
   def __init__(self, scene):
     super().__init__(scene)
     self._pan_last = None
+
+  def resizeEvent(self, e):
+    super().resizeEvent(e)
+    self.resized.emit()
 
   def mousePressEvent(self, e):
     if e.button() == Qt.MouseButton.RightButton:
@@ -376,6 +382,7 @@ class BBoxEditor(QMainWindow):
     self._view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     self._view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     self._view.setStyleSheet("background: #1e1e1e; border: none;")
+    self._view.resized.connect(self._fit)
 
     self._zoomed = False
     self._view.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -549,6 +556,7 @@ class BBoxEditor(QMainWindow):
     self._current_idx = 0
     self._bbox_items = []
     self._show_current_image()
+    QTimer.singleShot(0, self._fit)
     self._status.showMessage(
       f"Loaded {path}  |  {len(self._image_paths)} images  |  "
       f"{self._df.drop_nulls(self._col_x1).height} boxes")
@@ -750,11 +758,6 @@ class BBoxEditor(QMainWindow):
     if latest.exists():
       latest.unlink()
       latest.symlink_to(out_path)
-
-
-  def resizeEvent(self, event):
-    super().resizeEvent(event)
-    self._fit()
 
 
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
