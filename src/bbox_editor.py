@@ -219,7 +219,12 @@ class BBoxScene(QGraphicsScene):
       self.bg_item is not None
       and self.itemAt(event.scenePos(), QTransform()) is self.bg_item
     )
-    if event.button() == Qt.MouseButton.LeftButton and on_background:
+    force_draw = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+    if (
+      event.button() == Qt.MouseButton.LeftButton
+      and self.bg_item is not None
+      and (on_background or force_draw)
+    ):
       self.clearSelection()
       self._draw_start = event.scenePos()
       self._rubber = QGraphicsRectItem(QRectF(self._draw_start, self._draw_start))
