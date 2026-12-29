@@ -111,7 +111,7 @@ class BBoxItem(QGraphicsRectItem):
     self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
     self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
     self.setCursor(Qt.CursorShape.SizeAllCursor)
-    self.setZValue(1)
+    self.update_z()
 
     # Corner handles (created as children so they move with box)
     self._handles: dict[str, HandleItem] = {}
@@ -122,6 +122,12 @@ class BBoxItem(QGraphicsRectItem):
 
     self._update_appearance()
     self._place_handles()
+
+  def update_z(self):
+    # Smaller area -> higher z, so small boxes are never hidden behind big ones.
+    # Stays in (0, 1], above the image (z=0) and below the rubber band (z=20).
+    r = self.rect()
+    self.setZValue(1.0 / (1.0 + r.width() * r.height()))
 
   def _update_appearance(self):
     color = COLOR_GOOD if self.good else COLOR_BAD
@@ -171,6 +177,7 @@ class BBoxItem(QGraphicsRectItem):
     new_r.setWidth(max(new_r.width(), MIN_BOX_SIZE))
     new_r.setHeight(max(new_r.height(), MIN_BOX_SIZE))
     self.setRect(new_r)
+    self.update_z()
     self._place_handles()
 
   def mouseDoubleClickEvent(self, event):
