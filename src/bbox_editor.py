@@ -207,12 +207,29 @@ class BBoxItem(QGraphicsRectItem):
 # Scene: drag on empty image area to draw a new box
 class BBoxScene(QGraphicsScene):
   box_drawn = pyqtSignal(QRectF)
+  wheel_step = pyqtSignal(int)
 
   def __init__(self, parent=None):
     super().__init__(parent)
     self.bg_item = None      # the image pixmap item, if one is loaded
     self._draw_start = None
     self._rubber = None
+    self._wheel_accum = 0
+
+  def wheelEvent(self, event):
+    # Leave Ctrl+wheel alone so it stays free for zooming later.
+    if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+      super().wheelEvent(event)
+      return
+
+    # One physical notch is 120 units. Trackpads and smooth-scroll mice send
+    # many small deltas, so accumulate and step once per full notch.
+    self._wheel_accum += event.delta()
+    while abs(self._wheel_accum) >= 120:
+      step = 1 if self._wheel_accum > 0 else -1     # wheel up = next
+      self._wheel_accum -= 120 * step
+      self.wheel_step.emit(step)
+    event.accept()
 
   def mousePressEvent(self, event):
     on_background = (
@@ -313,6 +330,7 @@ class BBoxEditor(QMainWindow):
     # Scene + view
     self._scene = BBoxScene(self)
     self._scene.box_drawn.connect(self._add_box)
+    self._scene.wheel_step.connect(self._on_wheel_step)
 
     self._view = QGraphicsView(self._scene)
     self._view.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -546,6 +564,10 @@ class BBoxEditor(QMainWindow):
 
   # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
   # Navigation / display
+  def _on_wheel_step(self, step: int):
+    if step > 0:  self._next_image()
+    else:         self._prev_image()
+
   def _prev_image(self):
     if self._df is not None and self._current_idx > 0:
       self._flush_current_image()
