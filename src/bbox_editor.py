@@ -15,7 +15,7 @@ Usage:
   python bbox_editor.py [path/to/file.csv]
 """
 
-import sys, json
+import sys, json, math
 import datetime
 from pathlib import Path
 
@@ -61,6 +61,12 @@ BBOX_NAME_SETS = [
 LABEL_NAMES = ("label", "status", "quality", "good")
 BAD_VALUES = ("bad", "false", "0", "no")
 
+
+def snap_val(v: float) -> int:
+  return math.floor(v + 0.5)       # round-half-up, not Python's banker's rounding
+
+def snap(p: QPointF) -> QPointF:
+  return QPointF(snap_val(p.x()), snap_val(p.y()))
 
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
 # Corner handle
@@ -124,6 +130,17 @@ class BBoxItem(QGraphicsRectItem):
     self._update_appearance()
     self._place_handles()
 
+  def grow(self, dw: float, dh: float):
+    """Resize by (dw, dh) pixels, anchored at the top-left corner."""
+    r = self.rect()
+    bounds = self.scene().sceneRect()
+    tl = self.mapToScene(r.topLeft())
+    w = min(max(r.width() + dw, MIN_BOX_SIZE), bounds.right() - tl.x())
+    h = min(max(r.height() + dh, MIN_BOX_SIZE), bounds.bottom() - tl.y())
+    self.setRect(QRectF(r.left(), r.top(), w, h))
+    self._place_handles()
+    self.update_z()          # area changed, so stacking order may too
+
   def update_z(self):
     # Smaller area -> higher z, so small boxes are never hidden behind big ones.
     # Stays in (0, 1], above the image (z=0) and below the rubber band (z=20).
@@ -156,8 +173,8 @@ class BBoxItem(QGraphicsRectItem):
   def resize_from_handle(self, corner: str, scene_pos: QPointF):
     # Keep the dragged corner inside the image.
     bounds = self.scene().sceneRect()
-    x = min(max(scene_pos.x(), bounds.left()), bounds.right())
-    y = min(max(scene_pos.y(), bounds.top()), bounds.bottom())
+    x = min(max(snap_val(scene_pos.x()), bounds.left()), bounds.right())
+    y = min(max(snap_val(scene_pos.y()), bounds.top()), bounds.bottom())
     local = self.mapFromScene(QPointF(x, y))
 
     r = self.rect()
@@ -190,8 +207,10 @@ class BBoxItem(QGraphicsRectItem):
       # Keep the whole box inside the image while moving.
       bounds = self.scene().sceneRect()
       r = self.rect()
-      x = min(max(value.x(), bounds.left() - r.left()), bounds.right() - r.right())
-      y = min(max(value.y(), bounds.top() - r.top()), bounds.bottom() - r.bottom())
+      x = snap_val(value.x() + r.left()) - r.left()
+      y = snap_val(value.y() + r.top()) - r.top()
+      x = min(max(x, bounds.left() - r.left()), bounds.right() - r.right())
+      y = min(max(y, bounds.top() - r.top()), bounds.bottom() - r.bottom())
       return QPointF(x, y)
     if change == QGraphicsItem.GraphicsItemChange.ItemSelectedHasChanged:
       self._update_appearance()
@@ -246,7 +265,7 @@ class BBoxScene(QGraphicsScene):
       and (on_background or force_draw)
     ):
       self.clearSelection()
-      self._draw_start = event.scenePos()
+      self._draw_start = snap(event.scenePos())
       self._rubber = QGraphicsRectItem(QRectF(self._draw_start, self._draw_start))
       pen = QPen(COLOR_DRAW, 2, Qt.PenStyle.DashLine)
       pen.setCosmetic(True)
@@ -259,7 +278,7 @@ class BBoxScene(QGraphicsScene):
 
   def mouseMoveEvent(self, event):
     if self._rubber is not None:
-      rect = QRectF(self._draw_start, event.scenePos()).normalized()
+      rect = QRectF(self._draw_start, snap(event.scenePos())).normalized()
       self._rubber.setRect(rect.intersected(self.sceneRect()))
       event.accept()
       return
@@ -478,6 +497,12 @@ class BBoxEditor(QMainWindow):
       act = QAction(self)
       act.setShortcut(QKeySequence(seq))
       act.triggered.connect(fn)
+      self.addAction(act)
+
+    for seq, dw, dh in (("W", 0, -1), ("S", 0, 1), ("A", -1, 0), ("D", 1, 0)):
+      act = QAction(self)
+      act.setShortcut(QKeySequence(seq))
+      act.triggered.connect(lambda checked=False, dw=dw, dh=dh: self._nudge_selected(dw, dh))
       self.addAction(act)
 
 
@@ -727,6 +752,11 @@ class BBoxEditor(QMainWindow):
       self._scene.removeItem(item)
       self._bbox_items.remove(item)
     self._update_counter()
+
+  def _nudge_selected(self, dw: int, dh: int):
+    for item in self._bbox_items:
+      if item.isSelected():
+        item.grow(dw, dh)
 
 
   # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
